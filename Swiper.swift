@@ -68,9 +68,9 @@ final class Swiper: NSObject, NSApplicationDelegate {
         timer.tolerance = 0.5
     }
 
-    private func makeTap() -> CFMachPort? {
+    private func makeTap(probe: Bool) -> CFMachPort? {
         CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap,
-            options: .defaultTap, eventsOfInterest: 1 << CGEventType.scrollWheel.rawValue,
+            options: .defaultTap, eventsOfInterest: probe ? 0 : 1 << CGEventType.scrollWheel.rawValue,
             callback: { _, type, event, context in
                 MainActor.assumeIsolated {
                     let swiper = Unmanaged<Swiper>.fromOpaque(context!).takeUnretainedValue()
@@ -88,8 +88,9 @@ final class Swiper: NSObject, NSApplicationDelegate {
     @objc private func refresh() {
         // After revocation both AX trust and the old port can look valid while
         // swallowing scrolls. Only a fresh tap checks the current grant.
-        let candidate = AXIsProcessTrusted() ? makeTap() : nil
-        if let tap, candidate == nil || !CFMachPortIsValid(tap) {
+        let probing = tap.map { CFMachPortIsValid($0) } ?? false
+        let candidate = AXIsProcessTrusted() ? makeTap(probe: probing) : nil
+        if let tap, candidate == nil || !probing {
             CFMachPortInvalidate(tap)
             self.tap = nil
             mode = ScrollMode()
