@@ -36,26 +36,68 @@ private func deviceIcon(trackpad: Bool) -> NSImage {
     return image
 }
 
+@main
 @MainActor
 final class Swiper: NSObject, NSApplicationDelegate {
+    static func main() {
+        let app = NSApplication.shared
+        let swiper = Swiper()
+        app.delegate = swiper
+        withExtendedLifetime(swiper) { app.run() }
+    }
+
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private var displayedMode: Bool?
+    private var mode = ScrollMode()
+    private var tap: CFMachPort?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let button = item.button!
         button.target = self
         button.action = #selector(click)
         button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
+        _ = AXIsProcessTrustedWithOptions(options)
         refresh()
 
-        // Pick up changes from System Settings without monitoring input devices.
+        // Notice permission changes and follow System Settings in manual-only mode.
         let timer = Timer.scheduledTimer(timeInterval: 2, target: self, selector: #selector(refresh),
                                          userInfo: nil, repeats: true)
         timer.tolerance = 0.5
     }
 
+    private func startSwitching() {
+        tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap,
+            options: .defaultTap, eventsOfInterest: 1 << CGEventType.scrollWheel.rawValue,
+            callback: { _, type, event, context in
+                MainActor.assumeIsolated {
+                    let swiper = Unmanaged<Swiper>.fromOpaque(context!).takeUnretainedValue()
+                    if type == .scrollWheel {
+                        swiper.mode.apply(to: event)
+                        if let natural = swiper.mode.natural { swiper.display(trackpad: natural) }
+                    } else if let tap = swiper.tap {
+                        CGEvent.tapEnable(tap: tap, enable: true)
+                    }
+                }
+                return Unmanaged.passUnretained(event)
+            }, userInfo: Unmanaged.passUnretained(self).toOpaque())
+        if let tap {
+            CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, tap, 0), .commonModes)
+        }
+    }
+
     @objc private func refresh() {
-        let trackpad = naturalScrolling
+        let trusted = AXIsProcessTrusted()
+        if let tap, !trusted || !CFMachPortIsValid(tap) {
+            CFMachPortInvalidate(tap)
+            self.tap = nil
+            mode = ScrollMode()
+        }
+        if trusted && tap == nil { startSwitching() }
+        display(trackpad: mode.natural ?? naturalScrolling)
+    }
+
+    private func display(trackpad: Bool) {
         guard displayedMode != trackpad else { return }
         displayedMode = trackpad
         let label = trackpad ? "Trackpad · Natural scrolling on" : "Mouse · Natural scrolling off"
@@ -74,6 +116,12 @@ final class Swiper: NSObject, NSApplicationDelegate {
             return
         }
 
+        if tap != nil {
+            mode.toggle(from: mode.natural ?? naturalScrolling)
+            refresh()
+            return
+        }
+
         let requested = !naturalScrolling
         setNaturalScrolling?(requested ? 1 : 0)
         refresh()
@@ -85,8 +133,3 @@ final class Swiper: NSObject, NSApplicationDelegate {
         }
     }
 }
-
-let app = NSApplication.shared
-let swiper = Swiper()
-app.delegate = swiper
-app.run()

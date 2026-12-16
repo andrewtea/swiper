@@ -1,9 +1,11 @@
 # Swiper
 
-Click the menu bar icon to switch the Mac’s global scrolling direction. The icon shows the **current** mode: a trackpad for natural scrolling on, a mouse for off. Swiper never switches when you connect a device. Right-click to quit and keep the current setting.
+Swiper switches on the first scroll, even with both devices connected. The menu bar icon shows the effective direction: a trackpad for natural scrolling, a mouse for the opposite. Click to override it until you switch input types. Right-click to quit.
 
 Run `make run` on a Mac with Swift 6 (Xcode 16 or newer, or its command line tools). To install, move `build/Swiper.app` to Applications.
 
-Swiper calls Apple’s private `setSwipeScrollDirection` function to apply the change immediately. Apple may change or remove it. If switching fails, use System Settings → Mouse or Trackpad → Natural scrolling.
+Allow Swiper in System Settings → Privacy & Security → Accessibility for automatic switching. Swiper listens only for scroll events and adjusts them without changing the global setting. Before the first scroll the icon defaults to that setting. If macOS denies access, clicking still changes the global setting and it persists after quitting.
 
-To check both modes, open a long page halfway down and move the wheel one notch. Click Swiper and repeat the same movement. The page should move the opposite way. Click again and repeat to confirm the original direction returns.
+Swiper treats precise pixel scrolling as a trackpad and discrete wheel ticks as a mouse. A Magic Mouse or a smooth-scrolling driver can look like a trackpad. Click to correct the direction when the two inputs look alike. Apple may change the undocumented direction flag or the private `setSwipeScrollDirection` function used for manual fallback.
+
+Run `make test` for simulated scroll events. To check hardware, start halfway down a long page. Swipe up with two fingers, roll the wheel one notch toward you, then swipe up again. The page should advance each time, including the first movement after each switch. Check that the icon follows each change.
