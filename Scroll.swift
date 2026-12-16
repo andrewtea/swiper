@@ -11,7 +11,7 @@ struct ScrollMode {
     }
 
     mutating func apply(to event: CGEvent) {
-        guard let scroll = NSEvent(cgEvent: event) else { return }
+        guard let scroll = NSEvent(cgEvent: event), !scroll.phase.contains(.mayBegin) else { return }
         let target: Bool
         if !scroll.momentumPhase.isEmpty || scroll.phase.contains(.ended) || scroll.phase.contains(.cancelled) {
             // A gesture can finish after the first wheel tick. Don't switch back.

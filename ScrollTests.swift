@@ -29,6 +29,14 @@ struct ScrollTests {
             mode.toggle(from: true)
             check(.pixel, natural: false)
             check(.line, natural: false)
+            mode.toggle(from: false)
+            for phase in [CGScrollPhase.mayBegin, .cancelled] {
+                let rest = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
+                                   wheel1: 0, wheel2: 0, wheel3: 0)!
+                rest.setIntegerValueField(.scrollWheelEventScrollPhase, value: Int64(phase.rawValue))
+                mode.apply(to: rest)
+            }
+            check(.line, natural: true)
             check(.pixel, natural: true)
         }
     }

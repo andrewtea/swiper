@@ -56,8 +56,10 @@ final class Swiper: NSObject, NSApplicationDelegate {
         button.target = self
         button.action = #selector(click)
         button.sendAction(on: [.leftMouseUp, .rightMouseUp])
-        let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
-        _ = AXIsProcessTrustedWithOptions(options)
+        if !AXIsProcessTrusted() && !UserDefaults.standard.bool(forKey: "askedForAccessibility") {
+            _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
+            UserDefaults.standard.set(true, forKey: "askedForAccessibility")
+        }
         refresh()
 
         // Notice permission changes and follow System Settings in manual-only mode.
@@ -66,8 +68,8 @@ final class Swiper: NSObject, NSApplicationDelegate {
         timer.tolerance = 0.5
     }
 
-    private func startSwitching() {
-        tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap,
+    private func makeTap() -> CFMachPort? {
+        CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap,
             options: .defaultTap, eventsOfInterest: 1 << CGEventType.scrollWheel.rawValue,
             callback: { _, type, event, context in
                 MainActor.assumeIsolated {
@@ -75,25 +77,32 @@ final class Swiper: NSObject, NSApplicationDelegate {
                     if type == .scrollWheel {
                         swiper.mode.apply(to: event)
                         if let natural = swiper.mode.natural { swiper.display(trackpad: natural) }
-                    } else if let tap = swiper.tap {
-                        CGEvent.tapEnable(tap: tap, enable: true)
+                    } else {
+                        swiper.refresh()
                     }
                 }
                 return Unmanaged.passUnretained(event)
             }, userInfo: Unmanaged.passUnretained(self).toOpaque())
-        if let tap {
-            CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, tap, 0), .commonModes)
-        }
     }
 
     @objc private func refresh() {
-        let trusted = AXIsProcessTrusted()
-        if let tap, !trusted || !CFMachPortIsValid(tap) {
+        // After revocation both AX trust and the old port can look valid while
+        // swallowing scrolls. Only a fresh tap checks the current grant.
+        let candidate = AXIsProcessTrusted() ? makeTap() : nil
+        if let tap, candidate == nil || !CFMachPortIsValid(tap) {
             CFMachPortInvalidate(tap)
             self.tap = nil
             mode = ScrollMode()
         }
-        if trusted && tap == nil { startSwitching() }
+        if let candidate {
+            if let tap {
+                CFMachPortInvalidate(candidate)
+                if !CGEvent.tapIsEnabled(tap: tap) { CGEvent.tapEnable(tap: tap, enable: true) }
+            } else {
+                tap = candidate
+                CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, candidate, 0), .commonModes)
+            }
+        }
         display(trackpad: mode.natural ?? naturalScrolling)
     }
 
@@ -116,9 +125,10 @@ final class Swiper: NSObject, NSApplicationDelegate {
             return
         }
 
+        refresh()
         if tap != nil {
             mode.toggle(from: mode.natural ?? naturalScrolling)
-            refresh()
+            display(trackpad: mode.natural ?? naturalScrolling)
             return
         }
 
