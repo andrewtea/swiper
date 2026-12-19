@@ -8,17 +8,23 @@ struct Activity {
 
     private var lastSender: Int64?
     private var lastSource: Bool?
+    private var lookupTime: UInt64 = 0
+    private var motionStart: UInt64 = 0
+    private var motion = CGPoint.zero
 
     mutating func trackpad(for event: CGEvent, resolve: (Int64) -> Bool? = source) -> Bool? {
         // The sender is an IORegistry service ID, not the currently connected device list.
         let sender = event.getIntegerValueField(CGEventField(rawValue: 87)!)
         guard sender != 0 else { return nil }
-        if lastSender != sender {
+        if lastSender != sender || (lastSource == nil && event.timestamp &- lookupTime >= 2_000_000_000) {
             lastSender = sender
             lastSource = resolve(sender)
+            lookupTime = event.timestamp
+            motion = .zero
         }
         guard let trackpad = lastSource else { return nil }
-        return Self.isDeliberate(event, trackpad: trackpad) ? trackpad : nil
+        if event.type == .scrollWheel { return trackpad }
+        return isDeliberate(event, trackpad: trackpad) ? trackpad : nil
     }
 
     private static func source(_ sender: Int64) -> Bool? {
@@ -34,21 +40,23 @@ struct Activity {
     static func classify(_ values: [String: Any]) -> Bool? {
         guard let product = (values["Product"] as? String)?.lowercased(), !product.contains("virtual"),
               let transport = values["Transport"] as? String else { return nil }
-        let external = ["USB", "Bluetooth", "BluetoothLowEnergy"].contains(transport)
-        let pad = product.contains("trackpad") || product.contains("touchpad")
-        switch values["HIDPointerAccelerationType"] as? String {
-        case "HIDTrackpadAcceleration" where external || transport == "SPI" || values["Built-In"] as? Bool == true:
-            return true
-        case "HIDMouseAcceleration" where external && !pad && values["Built-In"] as? Bool != true
-            && values["PrimaryUsagePage"] as? Int == 1 && values["PrimaryUsage"] as? Int == 2
-            && values["Digitizer"] == nil:
-            return false
-        default:
-            return nil
+        let external = ["USB", "Bluetooth", "BluetoothLowEnergy", "Bluetooth Low Energy"].contains(transport)
+        let acceleration = values["HIDPointerAccelerationType"] as? String
+        if acceleration == "HIDTrackpadAcceleration" {
+            return external || transport == "SPI" || transport == "FIFO" || values["Built-In"] as? Bool == true ? true : nil
         }
+        // DriverKit receivers can list a keyboard first and omit the acceleration property.
+        guard external, acceleration == nil || acceleration == "HIDMouseAcceleration",
+              !product.contains("trackpad"), !product.contains("touchpad"),
+              values["Built-In"] as? Bool != true, values["Digitizer"] == nil else { return nil }
+        let pairs = values["DeviceUsagePairs"] as? [[String: Int]] ?? []
+        guard !pairs.contains(where: { $0["DeviceUsagePage"] == 13 }) else { return nil }
+        let mouse = pairs.contains { $0["DeviceUsagePage"] == 1 && $0["DeviceUsage"] == 2 }
+            || (values["PrimaryUsagePage"] as? Int == 1 && values["PrimaryUsage"] as? Int == 2)
+        return mouse ? false : nil
     }
 
-    private static func isDeliberate(_ event: CGEvent, trackpad: Bool) -> Bool {
+    private mutating func isDeliberate(_ event: CGEvent, trackpad: Bool) -> Bool {
         switch event.type.rawValue {
         case 29, 30:
             // Undocumented Quartz gesture fields: phase, HID subtype and progress.
@@ -66,7 +74,16 @@ struct Activity {
             }
         default:
             guard [.mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged].contains(event.type) else { return false }
-            return event.getIntegerValueField(.mouseEventDeltaX) != 0 || event.getIntegerValueField(.mouseEventDeltaY) != 0
+            // Require net travel within a quarter second so idle jitter doesn't add up.
+            if motion == .zero || event.timestamp &- motionStart > 250_000_000 {
+                motionStart = event.timestamp
+                motion = .zero
+            }
+            motion.x += CGFloat(event.getIntegerValueField(.mouseEventDeltaX))
+            motion.y += CGFloat(event.getIntegerValueField(.mouseEventDeltaY))
+            guard abs(motion.x) + abs(motion.y) >= 8 else { return false }
+            motion = .zero
+            return true
         }
     }
 }

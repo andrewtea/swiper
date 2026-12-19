@@ -77,7 +77,7 @@ final class Swiper: NSObject, NSApplicationDelegate {
                 MainActor.assumeIsolated {
                     let swiper = Unmanaged<Swiper>.fromOpaque(context!).takeUnretainedValue()
                     if type == .scrollWheel {
-                        swiper.mode.apply(to: event)
+                        swiper.mode.apply(to: event, identifiedTrackpad: swiper.activity.trackpad(for: event))
                         if let natural = swiper.mode.natural { swiper.display(trackpad: natural) }
                     } else {
                         swiper.refresh()

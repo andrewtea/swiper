@@ -2,12 +2,13 @@ import AppKit
 
 struct ScrollMode {
     private var lastTrackpad: Bool?
-    private var gestureNatural = true
+    private var gestureTrackpad = true
+    private var gestureNatural = [true: true, false: false]
     private(set) var natural: Bool?
 
     mutating func toggle(from current: Bool) {
         natural = lastTrackpad == nil && natural != nil ? nil : !current
-        if lastTrackpad == true { gestureNatural = !current }
+        if let lastTrackpad { gestureNatural[lastTrackpad] = !current }
     }
 
     mutating func use(trackpad: Bool) -> Bool {
@@ -17,16 +18,19 @@ struct ScrollMode {
         return target
     }
 
-    mutating func apply(to event: CGEvent) {
+    mutating func apply(to event: CGEvent, identifiedTrackpad: Bool? = nil) {
         guard let scroll = NSEvent(cgEvent: event), !scroll.phase.contains(.mayBegin) else { return }
         let target: Bool
         if !scroll.momentumPhase.isEmpty || scroll.phase.contains(.ended) || scroll.phase.contains(.cancelled) {
             // A gesture can finish after the first wheel tick. Don't switch back.
-            target = gestureNatural
+            target = gestureNatural[identifiedTrackpad ?? gestureTrackpad]!
         } else {
-            let trackpad = scroll.hasPreciseScrollingDeltas
+            let trackpad = identifiedTrackpad ?? scroll.hasPreciseScrollingDeltas
             target = use(trackpad: trackpad)
-            if trackpad { gestureNatural = target }
+            if scroll.hasPreciseScrollingDeltas {
+                gestureTrackpad = trackpad
+                gestureNatural[trackpad] = target
+            }
         }
 
         // The system already applied its direction to this event, even on the first tick.

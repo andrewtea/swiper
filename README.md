@@ -12,7 +12,7 @@ Early switching depends on undocumented Quartz sender and gesture fields. macOS 
 
 Swiper asks once. After rebuilding the ad hoc signed app, quit Swiper, remove it from the Accessibility list, then add and enable the new copy. macOS can show the old copy as enabled even when the new one lacks permission.
 
-Swiper treats precise pixel scrolling as a trackpad and discrete wheel ticks as a mouse. A Magic Mouse or a smooth-scrolling driver can look like a trackpad. Click to correct the direction when the two inputs look alike. A click before any recognized input applies to the first input you use. Apple may change the undocumented direction flag or the private `setSwipeScrollDirection` function used for manual fallback.
+Swiper uses mouse direction even for precise scrolling from an identified mouse. If the sender is missing, it still treats precise pixel scrolling as a trackpad and discrete wheel ticks as a mouse. Drivers that hide the sender only when scrolling can therefore switch modes between movement and scrolling. A click before any recognized input applies to the first input you use. Apple may change the undocumented direction flag or the private `setSwipeScrollDirection` function used for manual fallback.
 
 Run `make test` for simulated input. On hardware, alternate mouse movement with a pinch and a desktop swipe before scrolling. Check the icon and confirm zoom and desktop switching still work. Move the mouse again, disconnect it, rest a finger, then move the pointer on the trackpad. Only the last action should switch back.
 
