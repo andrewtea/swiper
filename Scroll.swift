@@ -10,6 +10,13 @@ struct ScrollMode {
         if lastTrackpad == true { gestureNatural = !current }
     }
 
+    mutating func use(trackpad: Bool) -> Bool {
+        let target = lastTrackpad == nil || lastTrackpad == trackpad ? (natural ?? trackpad) : trackpad
+        lastTrackpad = trackpad
+        natural = target
+        return target
+    }
+
     mutating func apply(to event: CGEvent) {
         guard let scroll = NSEvent(cgEvent: event), !scroll.phase.contains(.mayBegin) else { return }
         let target: Bool
@@ -18,9 +25,7 @@ struct ScrollMode {
             target = gestureNatural
         } else {
             let trackpad = scroll.hasPreciseScrollingDeltas
-            target = lastTrackpad == nil || lastTrackpad == trackpad ? (natural ?? trackpad) : trackpad
-            lastTrackpad = trackpad
-            natural = target
+            target = use(trackpad: trackpad)
             if trackpad { gestureNatural = target }
         }
 

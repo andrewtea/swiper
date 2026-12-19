@@ -50,6 +50,8 @@ final class Swiper: NSObject, NSApplicationDelegate {
     private var displayedMode: Bool?
     private var mode = ScrollMode()
     private var tap: CFMachPort?
+    private var activity = Activity()
+    private var observer: CFMachPort?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let button = item.button!
@@ -85,6 +87,24 @@ final class Swiper: NSObject, NSApplicationDelegate {
             }, userInfo: Unmanaged.passUnretained(self).toOpaque())
     }
 
+    private func observeActivity() {
+        // A passive tap keeps pointer movement and native gestures independent of our run loop.
+        guard let port = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap,
+            options: .listenOnly, eventsOfInterest: Activity.mask,
+            callback: { _, type, event, context in
+                guard type != .tapDisabledByTimeout, type != .tapDisabledByUserInput else { return nil }
+                MainActor.assumeIsolated {
+                    let swiper = Unmanaged<Swiper>.fromOpaque(context!).takeUnretainedValue()
+                    if let trackpad = swiper.activity.trackpad(for: event) {
+                        swiper.display(trackpad: swiper.mode.use(trackpad: trackpad))
+                    }
+                }
+                return Unmanaged.passUnretained(event)
+            }, userInfo: Unmanaged.passUnretained(self).toOpaque()) else { return }
+        observer = port
+        CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, port, 0), .commonModes)
+    }
+
     @objc private func refresh() {
         // After revocation both AX trust and the old port can look valid while
         // swallowing scrolls. Only a fresh tap checks the current grant.
@@ -93,6 +113,8 @@ final class Swiper: NSObject, NSApplicationDelegate {
         if let tap, candidate == nil || !probing {
             CFMachPortInvalidate(tap)
             self.tap = nil
+            if let observer { CFMachPortInvalidate(observer) }
+            observer = nil
             mode = ScrollMode()
         }
         if let candidate {
@@ -102,6 +124,11 @@ final class Swiper: NSObject, NSApplicationDelegate {
             } else {
                 tap = candidate
                 CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, candidate, 0), .commonModes)
+            }
+            if let observer, CFMachPortIsValid(observer) {
+                if !CGEvent.tapIsEnabled(tap: observer) { CGEvent.tapEnable(tap: observer, enable: true) }
+            } else {
+                observeActivity()
             }
         }
         display(trackpad: mode.natural ?? naturalScrolling)
